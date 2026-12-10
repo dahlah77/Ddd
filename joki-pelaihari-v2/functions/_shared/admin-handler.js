@@ -11,6 +11,7 @@ function emailValid(email) {
 
 async function bootstrap(request, env) {
   if (request.method !== "POST") return json({ error: "Metode tidak tersedia" }, 405);
+  if (!await rateLimit(env, request, "admin-bootstrap", 5, 3600)) return json({ error: "Terlalu banyak percobaan aktivasi" }, 429);
   const body = await parseBody(request, 3000);
   const email = str(body.email, 254).toLowerCase();
   const password = body.password;
