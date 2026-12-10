@@ -99,7 +99,7 @@ function renderPrices(){
 }
 async function showMfa(step){
  $('#loginPanel').hidden=true;$('#mainPanel').hidden=true;$('#mfaPanel').hidden=false;
- $('#mfaMessage').textContent='';$('#mfaCode').value='';$('#mfaSetup').hidden=true;
+ $('#mfaMessage').textContent='';$('#mfaCode').value='';$('#mfaSetup').hidden=true;$('#mfaSecret').textContent='';$('#mfaUri').textContent='';$('#mfaQr').removeAttribute('src');
  app.mfaFactorId=null;
  const enroll=step==='enroll';
  $('#mfaEnroll').hidden=!enroll;
@@ -148,7 +148,7 @@ $('#mfaEnroll').addEventListener('click',async()=>{
     qr.startsWith('<svg')?'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(qr):'';
   $('#mfaQr').hidden=!src;
   if(src)$('#mfaQr').src=src;
-  $('#mfaSecret').textContent=d.secret||'';
+  $('#mfaSecret').textContent=d.secret||'';$('#mfaUri').textContent=d.otpauth_uri||'';
   $('#mfaSetup').hidden=false;btn.hidden=true;
  }catch(e){$('#mfaMessage').textContent=e.message}
  finally{btn.disabled=false}
