@@ -15,7 +15,7 @@
 <form id="loginForm"><label for="email">Email admin</label><input id="email" type="email" autocomplete="username" required placeholder="email@domain.com">
 <label for="password">Kata sandi</label><input id="password" type="password" autocomplete="current-password" minlength="8" required>
 <button type="submit" class="gold">Masuk ke dashboard</button></form>
-<p id="loginMsg" role="status"></p><p class="small">Akun administrator dikelola melalui Supabase Auth. Tidak tersedia pendaftaran publik</p>
+<p id="loginMsg" role="status"></p><p class="small">Akun admin dikelola melalui Cloudflare D1. Aktivasi pemilik pertama memakai kode satu kali. <a href="/admin/setup.html">Aktivasi pemilik</a></p>
 </div></section>
 <section id="mfaPanel" class="loginPanel" hidden>
 <div class="glass login">
@@ -25,7 +25,7 @@
 <div id="mfaSetup" hidden>
 <p class="small">Pindai QR dengan aplikasi autentikator di ponsel, atau masukkan kunci secara manual</p>
 <img id="mfaQr" alt="Kode QR autentikator" width="200" height="200">
-<p class="small">Kunci: <code id="mfaSecret"></code></p>
+<p class="small">Kunci TOTP (masukkan manual di aplikasi autentikator): <code id="mfaSecret"></code></p><p class="small">URI TOTP: <code id="mfaUri"></code></p>
 </div>
 <form id="mfaForm"><label for="mfaCode">Kode autentikator</label>
 <input id="mfaCode" type="text" inputmode="numeric" autocomplete="one-time-code"
@@ -58,7 +58,7 @@ pattern="[0-9]{6}" maxlength="6" required>
 <div class="paneltitle"><div><h2>Pengaturan Harga</h2><p class="small">Nominal tersimpan di database dan disinkronkan ke website publik setelah disimpan</p></div><button id="savePrices" class="gold">Simpan Perubahan</button></div>
 <div class="toolbar"><label>Kategori<select id="priceCategory"></select></label><label id="academicLevelWrap" hidden>Jenjang<select id="priceAcademicLevel"><option>D3/D4</option><option selected>S1</option><option>S2</option><option>S3</option></select></label></div>
 <p id="priceNote" class="small"></p><div class="scroll" id="priceEditor"></div></div></section>
-<section id="viewAnalytics" class="view" hidden><div class="glass panel"><h2>Analitik Konversi — 30 Hari</h2><p class="small">Event tanpa informasi identitas pribadi. Vercel Web Analytics masih dapat digunakan untuk statistik pengunjung lengkap</p><div class="stats" id="events"></div><a href="https://vercel.com/hidayatromi358-3418s-projects/joki-pelaihari-v2/analytics" target="_blank" rel="noopener">Buka Vercel Analytics ↗</a></div></section>
+<section id="viewAnalytics" class="view" hidden><div class="glass panel"><h2>Analitik Konversi — 30 Hari</h2><p class="small">Event tanpa informasi identitas pribadi. Vercel Web Analytics masih dapat digunakan untuk statistik pengunjung lengkap</p><div class="stats" id="events"></div></div></section>
 <section id="viewAudit" class="view" hidden><div class="glass panel"><h2>Riwayat Perubahan</h2><div class="scroll" id="auditTable"></div></div></section>
 </section></main>
 <footer>© 2017 Joki Pelaihari · Halaman administrasi privat</footer>
