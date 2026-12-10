@@ -13,7 +13,7 @@ Target: https://joki-pelaihari.pages.dev/admin/
 - Rate limit disimpan atomik di D1 dan kuncinya di-HMAC menggunakan RATE_LIMIT_SECRET.
 
 ## Database
-Schema Cloudflare D1 berada pada functions/_shared/schema.sql dan sudah diterapkan pada database joki-pelaihari-prod.
+Schema Cloudflare D1 berada pada database/schema.sql dan sudah diterapkan pada database joki-pelaihari-prod.
 Harga awal disalin dari admin/prices.json ke jp_settings dengan id=pricing.
 Pesanan dan review baru disimpan di D1. Data transaksi/review lama dari database Supabase tidak ikut dipindahkan.
 
