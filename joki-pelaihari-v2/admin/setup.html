@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow,noarchive">
+<title>Aktivasi Admin — Joki Pelaihari</title>
+<link rel="stylesheet" href="/admin/admin.css">
+<style>
+.setup-wrap{max-width:520px;margin:8vh auto;padding:24px}
+.setup-card{background:rgba(17,28,42,.96);border:1px solid #34404f;border-radius:20px;padding:28px;box-shadow:0 20px 60px #0008}
+.setup-card h1{font-size:1.5rem;margin:0 0 8px}
+.setup-card p{color:#afbac8}
+.setup-card label{display:block;margin:14px 0 6px}
+.setup-card input{width:100%;padding:12px;border-radius:10px;border:1px solid #465365;background:#07121d;color:#f4f0e8}
+.setup-card button{margin-top:18px;width:100%;padding:12px}
+#msg{min-height:24px}
+</style>
+</head>
+<body>
+<main class="setup-wrap">
+<section class="setup-card">
+<h1>Aktivasi Pemilik Joki Pelaihari</h1>
+<p>Halaman ini hanya dapat digunakan satu kali untuk membuat akun pemilik pertama. Setelah aktivasi, login dan autentikator dikelola oleh Cloudflare D1.</p>
+<form id="setupForm">
+<label for="email">Email pemilik</label>
+<input id="email" type="email" autocomplete="username" value="dahlah7@icloud.com" required>
+<label for="activation">Kode aktivasi satu kali</label>
+<input id="activation" type="password" autocomplete="off" required>
+<label for="password">Kata sandi baru (minimal 12 karakter)</label>
+<input id="password" type="password" autocomplete="new-password" minlength="12" maxlength="128" required>
+<label for="confirm">Ulangi kata sandi</label>
+<input id="confirm" type="password" autocomplete="new-password" minlength="12" maxlength="128" required>
+<p id="msg" role="status"></p>
+<button class="gold" type="submit">Buat Akun Pemilik</button>
+</form>
+<p class="small"><a href="/admin/">Kembali ke halaman login</a></p>
+</section>
+</main>
+<script>
+document.getElementById("setupForm").addEventListener("submit", async event => {
+  event.preventDefault();
+  const button = event.currentTarget.querySelector("button");
+  const msg = document.getElementById("msg");
+  const password = document.getElementById("password").value;
+  if (password !== document.getElementById("confirm").value) {
+    msg.textContent = "Konfirmasi kata sandi tidak cocok.";
+    return;
+  }
+  button.disabled = true;
+  msg.textContent = "Memproses aktivasi...";
+  try {
+    const response = await fetch("/api/admin?action=bootstrap", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        email: document.getElementById("email").value,
+        activation_code: document.getElementById("activation").value,
+        password
+      })
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || "Aktivasi gagal");
+    document.getElementById("activation").value = "";
+    document.getElementById("password").value = "";
+    document.getElementById("confirm").value = "";
+    msg.textContent = "Akun pemilik berhasil dibuat. Silakan login dan aktifkan TOTP.";
+    button.textContent = "Aktivasi Selesai";
+  } catch (error) {
+    msg.textContent = error.message || "Aktivasi gagal";
+    button.disabled = false;
+  }
+});
+</script>
+</body>
+</html>
