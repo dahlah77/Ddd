@@ -1,186 +1,309 @@
-import {createHmac,createHash} from 'node:crypto';
-const isIP = input => {
-  const value = String(input || '').trim();
-  if (!value) return 0;
-  const octets = value.split('.');
-  if (octets.length === 4 && octets.every(part => /^(0|[1-9]\d{0,2})$/.test(part) && Number(part) <= 255)) return 4;
-  if (!value.includes(':') || !/^[0-9a-f:.]+$/i.test(value)) return 0;
-  try { return new URL('http://[' + value + ']/').hostname.startsWith('[') ? 6 : 0; }
-  catch { return 0; }
-};
+const encoder = new TextEncoder();
+const COOKIE_NAME = "__Host-jp-session";
 
-const hasServiceCredential=()=>{
- const key=process.env.SUPABASE_SERVICE_ROLE_KEY||'';
- return (key.startsWith('sb_secret_') && key.length>=35)
-     || (key.startsWith('eyJ') && key.split('.').length===3 && key.length>100);
-};
-export const configured=()=>Boolean(process.env.SUPABASE_URL && process.env.SUPABASE_PUBLISHABLE_KEY && process.env.JP_ADMIN_EMAILS && hasServiceCredential());
-const cfg=()=>({
- url:(process.env.SUPABASE_URL||'').replace(/\/+$/,''),
- pub:process.env.SUPABASE_PUBLISHABLE_KEY||'',
- secret:process.env.SUPABASE_SERVICE_ROLE_KEY||''
-});
-export const send=(res,status,obj)=>{
- res.setHeader('Cache-Control','no-store, max-age=0');
- res.setHeader('X-Content-Type-Options','nosniff');
- return res.status(status).json(obj);
-};
-export const str=(s,max=300)=>typeof s==='string'?s.trim().slice(0,max):'';
-export const uuid=x=>typeof x==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(x);
-export const sameOrigin=req=>{
- const origin=req.headers.origin;
- if(typeof origin!=='string'||origin.length>300)return false;
- // Browser submissions must originate from this exact HTTPS origin
- if(req.headers['sec-fetch-site'] && req.headers['sec-fetch-site']!=='same-origin')return false;
- try{
-  const u=new URL(origin);
-  const host=String(req.headers.host||'').toLowerCase();
-  return u.protocol==='https:' && u.username==='' && u.password==='' &&
-         u.host.toLowerCase()===host && u.pathname==='/' && !u.search && !u.hash;
- }catch{return false;}
-};
-export const payload=(req,max=16000)=>{
- if(!/^application\/json(?:\s*;|\s*$)/i.test(String(req.headers['content-type']||'')))throw Object.assign(new Error('JSON diperlukan'),{status:415});
- const size=Number(req.headers['content-length']||0);
- if(size>max)throw Object.assign(new Error('Data terlalu besar'),{status:413});
- const body=req.body;
- if(!body||typeof body!=='object'||Array.isArray(body)||JSON.stringify(body).length>max)throw Object.assign(new Error('Format data tidak valid'),{status:400});
- return body;
-};
-export const readCookies=req=>Object.fromEntries((req.headers.cookie||'').split(';').map(x=>x.trim()).filter(Boolean).map(x=>{const i=x.indexOf('=');return [x.slice(0,i),x.slice(i+1)];}));
-const cookie=(key,val,age)=>key+'='+encodeURIComponent(val)+'; Path=/; HttpOnly; Secure; SameSite=Lax; '+(age?'Max-Age='+age:'Max-Age=0');
-export const writeSession=(res,tokens)=>{
- if(!tokens || typeof tokens.access_token!=='string' || !tokens.access_token.startsWith('eyJ'))
-  throw Object.assign(new Error('Token login tidak valid'),{status:401});
- // MFA verification responses and token refreshes may differ in shape
- // Never write the literal word "undefined" as a refresh cookie
- const cookies=[cookie('__Host-jp-access',tokens.access_token,
-   Math.min(Math.max(Number(tokens.expires_in)||3600,300),7200))];
- if(typeof tokens.refresh_token==='string' && tokens.refresh_token.length>12)
-  cookies.push(cookie('__Host-jp-refresh',tokens.refresh_token,7*24*3600));
- res.setHeader('Set-Cookie',cookies);
-};
-export const clearSession=res=>res.setHeader('Set-Cookie',[cookie('__Host-jp-access','',0),cookie('__Host-jp-refresh','',0)]);
-export async function supa(path,{method='GET',body,token,service=false,query}={}){
- const c=cfg();
- if(!configured())throw Object.assign(new Error('Database belum dikonfigurasi'),{status:503});
- const p=path.startsWith('/')?path:'/'+path;
- const url=c.url+p+(query?'?'+new URLSearchParams(query).toString():'');
- const apiKey=service?c.secret:c.pub;
- const headers={apikey:apiKey};
- // Modern Supabase sb_secret_ / sb_publishable_ keys are not JWTs:
- // send them in apikey only. Authorization is reserved for signed-in user JWTs
- // or legacy service_role/anon JWT keys.
- if(token)headers.Authorization='Bearer '+token;
- else if(apiKey.startsWith('eyJ'))headers.Authorization='Bearer '+apiKey;
- if(body!==undefined)headers['Content-Type']='application/json';
- if(service)headers.Prefer='return=representation';
- let r;
- try{r=await fetch(url,{method,headers,body:body===undefined?undefined:JSON.stringify(body),signal:AbortSignal.timeout(10000)});}
- catch(e){throw Object.assign(new Error('Koneksi database gagal'),{status:503});}
- let out;
- try{out=await r.json();}catch{out=null;}
- if(!r.ok){const err=new Error(r.status===401||r.status===403?'Akses tidak diizinkan':'Permintaan database gagal');err.status=r.status;err.internal=String(out?.message||out?.msg||out?.error_description||'').slice(0,200);throw err;}
- return out;
+export function json(data, status = 200, extraHeaders = {}) {
+  const headers = new Headers({
+    "Content-Type": "application/json; charset=utf-8",
+    "Cache-Control": "no-store, max-age=0",
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "same-origin"
+  });
+  for (const [key, value] of Object.entries(extraHeaders)) headers.set(key, value);
+  if (status === 204 || status === 304) return new Response(null, { status, headers });
+  return new Response(JSON.stringify(data), { status, headers });
 }
-export const db=(table,opt={})=>supa('/rest/v1/'+table,{...opt,service:true});
-export const allowlisted=email=>(process.env.JP_ADMIN_EMAILS||'').toLowerCase().split(',').map(x=>x.trim()).filter(Boolean).includes(String(email||'').toLowerCase());
-export async function adminRole(user){
- if(!user?.id||!user?.email||!user.email_confirmed_at)return null;
- if(allowlisted(user.email))return 'owner';
- const rows=await db('jp_admin_users',{query:{select:'role,active',user_id:'eq.'+user.id,limit:'1'}});
- return rows?.[0]?.active?rows[0].role:null;
+
+export function text(value, status = 200, extraHeaders = {}) {
+  const headers = new Headers({
+    "Content-Type": "text/plain; charset=utf-8",
+    "Cache-Control": "no-store, max-age=0",
+    "X-Content-Type-Options": "nosniff"
+  });
+  for (const [key, value] of Object.entries(extraHeaders)) headers.set(key, value);
+  return new Response(value, { status, headers });
 }
-export const validOrderStatus=new Set(['baru','diproses','revisi','selesai','dibatalkan']);
-export const validPaymentStatus=new Set(['belum_bayar','dp','lunas']);
-export const validReviewStatus=new Set(['pending','approved','rejected']);
-export async function passwordLeaked(password){
- const hash=createHash('sha1').update(password).digest('hex').toUpperCase();
- let response;
- try{response=await fetch('https://api.pwnedpasswords.com/range/'+hash.slice(0,5),
-  {headers:{'Add-Padding':'true'},signal:AbortSignal.timeout(5000)});}
- catch{throw Object.assign(new Error('Pemeriksaan keamanan sandi gagal sementara'),{status:503});}
- if(!response.ok)throw Object.assign(new Error('Pemeriksaan keamanan sandi gagal sementara'),{status:503});
- const data=await response.text();
- return data.split(/\r?\n/).some(x=>x.slice(0,35)===hash.slice(5)&&x[35]===':'&&Number(x.slice(36))>0);
+
+export function str(value, max = 300) {
+  return typeof value === "string" ? value.trim().slice(0, max) : "";
 }
-export function getAal(token){
- try{return JSON.parse(Buffer.from(token.split('.')[1],'base64url').toString('utf8')).aal||'aal1'}catch{return 'aal1'}
+
+export function isUuid(value) {
+  return typeof value === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
 }
-export async function preMfaAdmin(req,res){
- const cookies=readCookies(req);
- let access='',refresh='';
- try{
-  access=decodeURIComponent(cookies['__Host-jp-access']||'');
-  refresh=decodeURIComponent(cookies['__Host-jp-refresh']||'');
- }catch{
-  return null;
- }
- if(!access && !refresh)return null;
- let user=null;
- if(access){
-  try{
-   user=await supa('/auth/v1/user',{token:access});
-  }catch(e){
-   // 5xx / timeout is transient: do not delete a valid session or
-   // interpret a network outage as a password logout
-   if(e.status!==401 && e.status!==403)throw e;
+
+export function sameOrigin(request) {
+  const origin = request.headers.get("Origin");
+  if (!origin) return false;
+  try {
+    return new URL(origin).origin === new URL(request.url).origin;
+  } catch {
+    return false;
   }
- }
- if(!user && refresh){
-  let tokens;
-  try{
-   tokens=await supa('/auth/v1/token?grant_type=refresh_token',{
-    method:'POST',body:{refresh_token:refresh}
-   });
-  }catch(e){
-   // Another concurrent request may already have rotated the refresh token
-   // Never clear the newer cookies from the response of a stale request
-   if(e.status===401 || e.status===403)return null;
-   throw e;
+}
+
+export async function parseBody(request, maxBytes = 16000) {
+  const contentType = request.headers.get("Content-Type") || "";
+  if (!/^application\/json(?:\s*;|\s*$)/i.test(contentType)) {
+    throw Object.assign(new Error("JSON diperlukan"), { status: 415 });
   }
-  if(!tokens?.access_token)return null;
-  access=tokens.access_token;
-  // Validate refreshed session BEFORE writing replacement cookies
-  user=await supa('/auth/v1/user',{token:access});
-  writeSession(res,tokens);
- }
- if(!user)return null;
- const role=await adminRole(user);
- if(!role)return null;
- return {id:user.id,email:user.email,role,token:access,aal:getAal(access),
-  factors:Array.isArray(user.factors)?user.factors:[]};
+  const length = Number(request.headers.get("Content-Length") || 0);
+  if (length > maxBytes) throw Object.assign(new Error("Data terlalu besar"), { status: 413 });
+  const raw = await request.text();
+  if (raw.length > maxBytes) throw Object.assign(new Error("Data terlalu besar"), { status: 413 });
+  let body;
+  try {
+    body = JSON.parse(raw);
+  } catch {
+    throw Object.assign(new Error("Format JSON tidak valid"), { status: 400 });
+  }
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    throw Object.assign(new Error("Format data tidak valid"), { status: 400 });
+  }
+  return body;
 }
-export async function authorize(req,res){
- const user=await preMfaAdmin(req,res);
- if(!user||user.aal!=='aal2')return null;
- return {id:user.id,email:user.email,role};
+
+function randomBytes(length) {
+  const bytes = new Uint8Array(length);
+  crypto.getRandomValues(bytes);
+  return bytes;
 }
-async function consumeRateLimit(scope,max,seconds){
- const hash=createHmac('sha256',process.env.SUPABASE_SERVICE_ROLE_KEY)
-  .update(scope).digest('hex');
- const data=await supa('/rest/v1/rpc/jp_consume_rate_limit',{
-  method:'POST',body:{p_key:hash,p_max:max,p_seconds:seconds},service:true
- });
- return data===true;
+
+function base64(bytes) {
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary);
 }
-export async function rateLimit(req,action,max,seconds){
- // Prefer the last IP inserted by the trusted proxy, not a spoofable
- // leftmost X-Forwarded-For entry supplied by an upstream client
- const forwarded=String(req.headers['x-forwarded-for']||'')
-  .split(',').map(ip=>ip.trim()).filter(ip=>isIP(ip));
- const real=String(req.headers['x-real-ip']||'').trim();
- const ip=forwarded.at(-1)||(isIP(real)?real:'unknown');
- return consumeRateLimit('ip:'+action+':'+ip,max,seconds);
+
+function fromBase64(value) {
+  const binary = atob(value);
+  return Uint8Array.from(binary, char => char.charCodeAt(0));
 }
-export async function rateLimitIdentity(identity,action,max,seconds){
- const value=String(identity||'').trim().toLowerCase().slice(0,254);
- return consumeRateLimit('account:'+action+':'+value,max,seconds);
+
+function base64url(bytes) {
+  return base64(bytes).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
 }
-export async function audit(actor,action,entity,entityId){
- try{await db('jp_audit_logs',{method:'POST',body:{actor_id:actor,action,entity,entity_id:entityId||null}});}catch{}
+
+export async function sha256Hex(value) {
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", encoder.encode(value)));
+  return Array.from(digest, byte => byte.toString(16).padStart(2, "0")).join("");
 }
-export function fail(res,e){
- const status=[400,401,403,404,405,409,413,415,429,503].includes(e?.status)?e.status:500;
- return send(res,status,{error:status===500?'Terjadi kesalahan server':e?.message||'Permintaan gagal'});
+
+async function hmacHex(secret, value) {
+  const key = await crypto.subtle.importKey(
+    "raw",
+    encoder.encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"]
+  );
+  const digest = new Uint8Array(await crypto.subtle.sign("HMAC", key, encoder.encode(value)));
+  return Array.from(digest, byte => byte.toString(16).padStart(2, "0")).join("");
 }
+
+export async function constantTimeEqual(left, right) {
+  const [a, b] = await Promise.all([sha256Hex(String(left || "")), sha256Hex(String(right || ""))]);
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0 && String(left || "").length === String(right || "").length;
+}
+
+export async function rateLimit(env, request, action, max, seconds, identity = null) {
+  if (!env.RATE_LIMIT_SECRET) throw Object.assign(new Error("Rate limit belum dikonfigurasi"), { status: 503 });
+  const ip = request.headers.get("CF-Connecting-IP") || "unknown";
+  const scope = identity
+    ? "identity:" + action + ":" + String(identity).toLowerCase().slice(0, 254)
+    : "ip:" + action + ":" + ip;
+  const key = await hmacHex(env.RATE_LIMIT_SECRET, scope);
+  const row = await env.DB.prepare(
+    "INSERT INTO jp_rate_limits(key,hits,reset_at) VALUES(?,1,unixepoch()+?) " +
+    "ON CONFLICT(key) DO UPDATE SET " +
+    "hits=CASE WHEN jp_rate_limits.reset_at<=unixepoch() THEN 1 ELSE jp_rate_limits.hits+1 END, " +
+    "reset_at=CASE WHEN jp_rate_limits.reset_at<=unixepoch() THEN unixepoch()+? ELSE jp_rate_limits.reset_at END " +
+    "RETURNING hits"
+  ).bind(key, seconds, seconds).first();
+  return Number(row?.hits || 0) <= max;
+}
+
+export async function hashPassword(password) {
+  const salt = randomBytes(16);
+  const iterations = 120000;
+  const material = await crypto.subtle.importKey(
+    "raw",
+    encoder.encode(password),
+    "PBKDF2",
+    false,
+    ["deriveBits"]
+  );
+  const bits = await crypto.subtle.deriveBits(
+    { name: "PBKDF2", salt, iterations, hash: "SHA-256" },
+    material,
+    256
+  );
+  return "pbkdf2$" + iterations + "$" + base64(salt) + "$" + base64(new Uint8Array(bits));
+}
+
+export async function verifyPassword(password, stored) {
+  if (typeof stored !== "string") return false;
+  const parts = stored.split("$");
+  if (parts.length !== 4 || parts[0] !== "pbkdf2") return false;
+  const iterations = Number(parts[1]);
+  if (!Number.isInteger(iterations) || iterations < 100000 || iterations > 250000) return false;
+  let salt, expected;
+  try {
+    salt = fromBase64(parts[2]);
+    expected = fromBase64(parts[3]);
+  } catch {
+    return false;
+  }
+  const material = await crypto.subtle.importKey(
+    "raw",
+    encoder.encode(password),
+    "PBKDF2",
+    false,
+    ["deriveBits"]
+  );
+  const bits = new Uint8Array(await crypto.subtle.deriveBits(
+    { name: "PBKDF2", salt, iterations, hash: "SHA-256" },
+    material,
+    256
+  ));
+  if (bits.length !== expected.length) return false;
+  let diff = 0;
+  for (let i = 0; i < bits.length; i++) diff |= bits[i] ^ expected[i];
+  return diff === 0;
+}
+
+function base32Encode(bytes) {
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+  let bits = 0;
+  let value = 0;
+  let output = "";
+  for (const byte of bytes) {
+    value = (value << 8) | byte;
+    bits += 8;
+    while (bits >= 5) {
+      output += alphabet[(value >>> (bits - 5)) & 31];
+      bits -= 5;
+    }
+  }
+  if (bits > 0) output += alphabet[(value << (5 - bits)) & 31];
+  return output;
+}
+
+function base32Decode(input) {
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+  const clean = String(input || "").toUpperCase().replace(/=+$/g, "").replace(/\s/g, "");
+  let bits = 0;
+  let value = 0;
+  const output = [];
+  for (const char of clean) {
+    const index = alphabet.indexOf(char);
+    if (index < 0) throw new Error("Secret TOTP tidak valid");
+    value = (value << 5) | index;
+    bits += 5;
+    if (bits >= 8) {
+      output.push((value >>> (bits - 8)) & 255);
+      bits -= 8;
+    }
+  }
+  return new Uint8Array(output);
+}
+
+export function newTotpSecret() {
+  return base32Encode(randomBytes(20));
+}
+
+async function totpAt(secret, counter) {
+  const key = await crypto.subtle.importKey(
+    "raw",
+    base32Decode(secret),
+    { name: "HMAC", hash: "SHA-1" },
+    false,
+    ["sign"]
+  );
+  const buffer = new ArrayBuffer(8);
+  new DataView(buffer).setBigUint64(0, BigInt(counter), false);
+  const mac = new Uint8Array(await crypto.subtle.sign("HMAC", key, buffer));
+  const offset = mac[mac.length - 1] & 15;
+  const binary = ((mac[offset] & 127) << 24) |
+    ((mac[offset + 1] & 255) << 16) |
+    ((mac[offset + 2] & 255) << 8) |
+    (mac[offset + 3] & 255);
+  return String(binary % 1000000).padStart(6, "0");
+}
+
+export async function verifyTotp(secret, suppliedCode) {
+  if (!/^\d{6}$/.test(String(suppliedCode || ""))) return false;
+  const counter = Math.floor(Date.now() / 30000);
+  for (const drift of [-1, 0, 1]) {
+    const expected = await totpAt(secret, counter + drift);
+    if (await constantTimeEqual(expected, suppliedCode)) return true;
+  }
+  return false;
+}
+
+function readCookies(header) {
+  const cookies = {};
+  for (const item of String(header || "").split(";")) {
+    const index = item.indexOf("=");
+    if (index < 1) continue;
+    const name = item.slice(0, index).trim();
+    const value = item.slice(index + 1).trim();
+    cookies[name] = value;
+  }
+  return cookies;
+}
+
+export function sessionCookie(token, maxAge) {
+  return COOKIE_NAME + "=" + token + "; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=" + maxAge;
+}
+
+export function clearSessionCookie() {
+  return COOKIE_NAME + "=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0";
+}
+
+export async function createSession(env, userId, mfaLevel = 1) {
+  const token = base64url(randomBytes(32));
+  const id = await sha256Hex(token);
+  const lifetime = mfaLevel === 2 ? 7 * 86400 : 10 * 60;
+  await env.DB.prepare(
+    "INSERT INTO jp_sessions(id,user_id,mfa_level,expires_at) VALUES(?,?,?,unixepoch()+?)"
+  ).bind(id, userId, mfaLevel, lifetime).run();
+  return { token, id, lifetime };
+}
+
+export async function getSession(request, env) {
+  const token = readCookies(request.headers.get("Cookie"))[COOKIE_NAME];
+  if (!token || token.length < 32 || token.length > 128) return null;
+  const id = await sha256Hex(token);
+  const row = await env.DB.prepare(
+    "SELECT s.id AS session_id,s.mfa_level,s.expires_at,u.id,u.email,u.role,u.active,u.totp_secret,u.totp_enabled " +
+    "FROM jp_sessions s JOIN jp_admin_users u ON u.id=s.user_id " +
+    "WHERE s.id=? AND s.expires_at>unixepoch() AND u.active=1 LIMIT 1"
+  ).bind(id).first();
+  return row || null;
+}
+
+export async function removeSession(env, sessionId) {
+  if (sessionId) await env.DB.prepare("DELETE FROM jp_sessions WHERE id=?").bind(sessionId).run();
+}
+
+export async function audit(env, actorId, action, entity, entityId = null) {
+  try {
+    await env.DB.prepare(
+      "INSERT INTO jp_audit_logs(actor_id,action,entity,entity_id) VALUES(?,?,?,?)"
+    ).bind(actorId || null, action, entity, entityId || null).run();
+  } catch (error) {
+    console.error(JSON.stringify({ message: "audit_write_failed", error: String(error) }));
+  }
+}
+
+export function fail(error) {
+  const status = [400,401,403,404,405,409,413,415,429,503].includes(error?.status) ? error.status : 500;
+  const message = status === 500 ? "Terjadi kesalahan server" : (error?.message || "Permintaan gagal");
+  return json({ error: message }, status);
+}
+
+export const validOrderStatus = new Set(["baru","diproses","revisi","selesai","dibatalkan"]);
+export const validPaymentStatus = new Set(["belum_bayar","dp","lunas"]);
+export const validReviewStatus = new Set(["pending","approved","rejected"]);
